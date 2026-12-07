@@ -21,7 +21,7 @@
 # questions.
 #  
 
-OS_VENDOR = $(shell uname -s)
+include $(GAMMADIR)/make/bsd/makefiles/os_vendor.make
 
 ifeq ($(OS_VENDOR), OpenBSD)
 SYSDEFS+= -DSTACKGHOST
