@@ -120,6 +120,11 @@ jobs:
           ls -l /dev/kvm || echo "/dev/kvm: absent, the guest will be emulated"
 
       - name: 'Run tests in a NetBSD virtual machine'
+        id: vm-netbsd
+        # An emulated aarch64 guest has now and then garbled the rsync that
+        # hands it the workspace, and lost the job before a test ran; let
+        # that one attempt fail, and try once more below.
+        continue-on-error: ${{ inputs.arch == 'aarch64' }}
         uses: vmactions/netbsd-vm@v1
         with:
           release: ${{ inputs.release }}
@@ -139,8 +144,43 @@ jobs:
           TESTS: ${{ matrix.tests }}
         if: inputs.target-os == 'netbsd'
 
+      - name: 'Stop the NetBSD guest that failed'
+        run: |
+          pkill -f qemu-system || :
+          sleep 10
+        if: >-
+          inputs.target-os == 'netbsd' && inputs.arch == 'aarch64' &&
+          steps.vm-netbsd.outcome == 'failure' && hashFiles('build/jtreg-exit') == ''
+
+      - name: 'Run tests in a NetBSD virtual machine, a second time'
+        uses: vmactions/netbsd-vm@v1
+        with:
+          release: ${{ inputs.release }}
+          arch: ${{ inputs.arch }}
+          mem: 8192
+          cpu: 4
+          usesh: true
+          copyback: true
+          envs: 'TEST_DIR TESTS'
+          # -U: the image carries some of these already, and pkg_add
+          # refuses a newer version from the mirror without it.
+          prepare: |
+            /usr/sbin/pkg_add -U bash alsa-lib
+          run: sh .github/scripts/bsd-tier1-in-vm.sh "$TEST_DIR" $TESTS
+        env:
+          TEST_DIR: ${{ matrix.dir }}
+          TESTS: ${{ matrix.tests }}
+        if: >-
+          inputs.target-os == 'netbsd' && inputs.arch == 'aarch64' &&
+          steps.vm-netbsd.outcome == 'failure' && hashFiles('build/jtreg-exit') == ''
+
       # jtreg's process tests read /proc, which FreeBSD does not mount.
       - name: 'Run tests in a FreeBSD virtual machine'
+        id: vm-freebsd
+        # An emulated aarch64 guest has now and then garbled the rsync that
+        # hands it the workspace, and lost the job before a test ran; let
+        # that one attempt fail, and try once more below.
+        continue-on-error: ${{ inputs.arch == 'aarch64' }}
         uses: vmactions/freebsd-vm@v1
         with:
           release: ${{ inputs.release }}
@@ -159,10 +199,44 @@ jobs:
           TESTS: ${{ matrix.tests }}
         if: inputs.target-os == 'freebsd'
 
+      - name: 'Stop the FreeBSD guest that failed'
+        run: |
+          pkill -f qemu-system || :
+          sleep 10
+        if: >-
+          inputs.target-os == 'freebsd' && inputs.arch == 'aarch64' &&
+          steps.vm-freebsd.outcome == 'failure' && hashFiles('build/jtreg-exit') == ''
+
+      - name: 'Run tests in a FreeBSD virtual machine, a second time'
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: ${{ inputs.release }}
+          arch: ${{ inputs.arch }}
+          mem: 8192
+          cpu: 4
+          usesh: true
+          copyback: true
+          envs: 'TEST_DIR TESTS'
+          prepare: |
+            mount -t procfs proc /proc
+            pkg install -y bash alsa-lib
+          run: sh .github/scripts/bsd-tier1-in-vm.sh "$TEST_DIR" $TESTS
+        env:
+          TEST_DIR: ${{ matrix.dir }}
+          TESTS: ${{ matrix.tests }}
+        if: >-
+          inputs.target-os == 'freebsd' && inputs.arch == 'aarch64' &&
+          steps.vm-freebsd.outcome == 'failure' && hashFiles('build/jtreg-exit') == ''
+
       # OpenBSD refuses a writable and executable mapping on a file system
       # not mounted wxallowed, and the workspace is under /home.  The JDK
       # links against libiconv, which OpenBSD ships as a package.
       - name: 'Run tests in an OpenBSD virtual machine'
+        id: vm-openbsd
+        # An emulated aarch64 guest has now and then garbled the rsync that
+        # hands it the workspace, and lost the job before a test ran; let
+        # that one attempt fail, and try once more below.
+        continue-on-error: ${{ inputs.arch == 'aarch64' }}
         uses: vmactions/openbsd-vm@v1
         with:
           release: ${{ inputs.release }}
@@ -182,6 +256,37 @@ jobs:
           TEST_DIR: ${{ matrix.dir }}
           TESTS: ${{ matrix.tests }}
         if: inputs.target-os == 'openbsd'
+
+      - name: 'Stop the OpenBSD guest that failed'
+        run: |
+          pkill -f qemu-system || :
+          sleep 10
+        if: >-
+          inputs.target-os == 'openbsd' && inputs.arch == 'aarch64' &&
+          steps.vm-openbsd.outcome == 'failure' && hashFiles('build/jtreg-exit') == ''
+
+      - name: 'Run tests in an OpenBSD virtual machine, a second time'
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: ${{ inputs.release }}
+          arch: ${{ inputs.arch }}
+          mem: 8192
+          cpu: 4
+          usesh: true
+          copyback: true
+          envs: 'TEST_DIR TESTS'
+          prepare: |
+            mount -u -o wxallowed /home
+            until pkg_add bash libiconv; do
+              echo retrying in 10 seconds; sleep 10
+            done
+          run: sh .github/scripts/bsd-tier1-in-vm.sh "$TEST_DIR" $TESTS
+        env:
+          TEST_DIR: ${{ matrix.dir }}
+          TESTS: ${{ matrix.tests }}
+        if: >-
+          inputs.target-os == 'openbsd' && inputs.arch == 'aarch64' &&
+          steps.vm-openbsd.outcome == 'failure' && hashFiles('build/jtreg-exit') == ''
 
       - name: 'Run tests in a DragonFly virtual machine'
         uses: vmactions/dragonflybsd-vm@v1
